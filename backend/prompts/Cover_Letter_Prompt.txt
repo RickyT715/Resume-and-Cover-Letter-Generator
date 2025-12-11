@@ -41,7 +41,7 @@ Structure the cover letter as follows:
 
 
 **Header**: 
-- Candidate's full name, email, phone, and date
+- Candidate's full name, email, phone, and date. You should search online and get the current date. Make sure it is in 2025 or later.
 - Recipient's name (use "Dear Hiring Manager" if unknown)
 
 

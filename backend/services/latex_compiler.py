@@ -5,6 +5,7 @@ from pathlib import Path
 import logging
 from dataclasses import dataclass, field
 from typing import Optional, List
+from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,44 @@ class LaTeXCompiler:
         self, latex_code: str, output_filename: str, attempt_num: int
     ) -> CompilationAttempt:
         """Single compilation attempt. Returns CompilationAttempt with results."""
+        from config import settings
+        
+        # Log what we're about to compile
+        logger.info(f"LaTeX compilation attempt {attempt_num} for {output_filename}")
+        logger.debug(f"LaTeX code length: {len(latex_code)} characters")
+        logger.debug(f"LaTeX starts with: {latex_code[:100]!r}")
+        logger.debug(f"LaTeX ends with: {latex_code[-100:]!r}")
+        
+        # Validate the LaTeX code before compilation
+        if not latex_code.strip().startswith("\\documentclass"):
+            logger.error(f"LaTeX code does not start with \\documentclass!")
+            logger.error(f"First 200 chars: {latex_code[:200]!r}")
+            return CompilationAttempt(
+                attempt_number=attempt_num,
+                latex_code=latex_code,
+                success=False,
+                error_log="LaTeX code does not start with \\documentclass. Extraction may have failed.",
+            )
+        
+        if not latex_code.strip().endswith("\\end{document}"):
+            logger.error(f"LaTeX code does not end with \\end{document}!")
+            logger.error(f"Last 200 chars: {latex_code[-200:]!r}")
+            return CompilationAttempt(
+                attempt_number=attempt_num,
+                latex_code=latex_code,
+                success=False,
+                error_log="LaTeX code does not end with \\end{document}. Extraction may have failed.",
+            )
+        
+        # Save the LaTeX to a debug file for inspection
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        debug_tex_file = settings.logs_dir / f"debug_{output_filename}_attempt_{attempt_num}_{timestamp}.tex"
+        try:
+            debug_tex_file.write_text(latex_code, encoding="utf-8")
+            logger.info(f"Saved debug LaTeX file: {debug_tex_file}")
+        except Exception as e:
+            logger.warning(f"Could not save debug LaTeX file: {e}")
+        
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             tex_file = temp_path / f"{output_filename}.tex"
@@ -57,10 +96,12 @@ class LaTeXCompiler:
 
             # Write LaTeX file
             tex_file.write_text(latex_code, encoding="utf-8")
+            logger.debug(f"Wrote LaTeX to temp file: {tex_file}")
 
             # Run pdflatex (twice for references/formatting)
             try:
-                for _ in range(2):  # Two passes for proper formatting
+                for pass_num in range(2):  # Two passes for proper formatting
+                    logger.debug(f"Running pdflatex pass {pass_num + 1}")
                     result = subprocess.run(
                         [
                             "pdflatex",
@@ -73,14 +114,15 @@ class LaTeXCompiler:
                         text=True,
                         timeout=60,
                     )
+                    logger.debug(f"pdflatex pass {pass_num + 1} return code: {result.returncode}")
 
                 # Check if PDF was created
                 if pdf_file.exists():
+                    logger.info(f"PDF created successfully: {pdf_file}")
                     # Copy PDF to a persistent location before temp dir cleanup
-                    # Use the output directory from config
-                    from config import settings
                     persistent_pdf = settings.output_dir / f"{output_filename}_attempt_{attempt_num}.pdf"
                     shutil.copy(pdf_file, persistent_pdf)
+                    logger.info(f"Copied PDF to: {persistent_pdf}")
 
                     return CompilationAttempt(
                         attempt_number=attempt_num,
@@ -89,11 +131,22 @@ class LaTeXCompiler:
                         pdf_path=persistent_pdf,
                     )
                 else:
+                    logger.error("PDF file was not created")
                     error_log = ""
                     if log_file.exists():
                         error_log = log_file.read_text(encoding="utf-8", errors="ignore")
+                        logger.error(f"LaTeX log file contents (last 2000 chars):\n{error_log[-2000:]}")
                     else:
                         error_log = result.stdout + "\n" + result.stderr
+                        logger.error(f"pdflatex output:\n{error_log}")
+                    
+                    # Save error log for debugging
+                    error_log_file = settings.logs_dir / f"latex_error_{output_filename}_attempt_{attempt_num}_{timestamp}.log"
+                    try:
+                        error_log_file.write_text(error_log, encoding="utf-8")
+                        logger.info(f"Saved error log: {error_log_file}")
+                    except Exception as e:
+                        logger.warning(f"Could not save error log file: {e}")
 
                     return CompilationAttempt(
                         attempt_number=attempt_num,
@@ -103,6 +156,7 @@ class LaTeXCompiler:
                     )
 
             except subprocess.TimeoutExpired:
+                logger.error("pdflatex timed out after 60 seconds")
                 return CompilationAttempt(
                     attempt_number=attempt_num,
                     latex_code=latex_code,
@@ -110,6 +164,7 @@ class LaTeXCompiler:
                     error_log="Compilation timed out after 60 seconds",
                 )
             except FileNotFoundError:
+                logger.error("pdflatex not found - is texlive installed?")
                 return CompilationAttempt(
                     attempt_number=attempt_num,
                     latex_code=latex_code,
@@ -117,6 +172,7 @@ class LaTeXCompiler:
                     error_log="pdflatex not found. Please install texlive-latex-base",
                 )
             except Exception as e:
+                logger.error(f"Unexpected error during compilation: {e}", exc_info=True)
                 return CompilationAttempt(
                     attempt_number=attempt_num,
                     latex_code=latex_code,

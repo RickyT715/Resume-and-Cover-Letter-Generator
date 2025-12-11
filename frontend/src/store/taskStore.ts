@@ -35,11 +35,17 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
         let newTaskStatus = task.status;
         if (update.status === 'failed') {
           newTaskStatus = 'failed';
-        } else if (
-          update.status === 'completed' &&
-          update.step === 'create_cover_pdf'
-        ) {
-          newTaskStatus = 'completed';
+        } else if (update.status === 'completed') {
+          // Task is complete when:
+          // - create_cover_pdf completes (if cover letter is enabled)
+          // - compile_latex completes (if cover letter is disabled)
+          const isLastStep = task.generate_cover_letter 
+            ? update.step === 'create_cover_pdf'
+            : update.step === 'compile_latex';
+          
+          if (isLastStep) {
+            newTaskStatus = 'completed';
+          }
         } else if (update.status === 'running' && task.status === 'pending') {
           newTaskStatus = 'running';
         }

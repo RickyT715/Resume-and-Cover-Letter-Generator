@@ -10,6 +10,7 @@ class TaskStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    SKIPPED = "skipped"
 
 
 class TaskStep(str, Enum):
@@ -34,6 +35,7 @@ class Task(BaseModel):
     task_number: int
     job_description: str
     status: TaskStatus = TaskStatus.PENDING
+    generate_cover_letter: bool = True  # Default: generate both resume and cover letter
     steps: List[StepProgress] = Field(default_factory=list)
     resume_pdf_path: Optional[str] = None
     cover_letter_pdf_path: Optional[str] = None
@@ -44,17 +46,28 @@ class Task(BaseModel):
 
     def model_post_init(self, __context):
         if not self.steps:
+            # Always include resume generation steps
             self.steps = [
                 StepProgress(step=TaskStep.GENERATE_RESUME),
                 StepProgress(step=TaskStep.COMPILE_LATEX),
-                StepProgress(step=TaskStep.EXTRACT_TEXT),
-                StepProgress(step=TaskStep.GENERATE_COVER_LETTER),
-                StepProgress(step=TaskStep.CREATE_COVER_PDF),
             ]
+            # Add cover letter steps only if enabled
+            if self.generate_cover_letter:
+                self.steps.extend([
+                    StepProgress(step=TaskStep.EXTRACT_TEXT),
+                    StepProgress(step=TaskStep.GENERATE_COVER_LETTER),
+                    StepProgress(step=TaskStep.CREATE_COVER_PDF),
+                ])
 
 
 class TaskCreate(BaseModel):
-    job_description: str
+    job_description: str = ""
+    generate_cover_letter: bool = True  # Default: generate both
+
+
+class TaskUpdate(BaseModel):
+    job_description: Optional[str] = None
+    generate_cover_letter: Optional[bool] = None
 
 
 class TaskProgressUpdate(BaseModel):

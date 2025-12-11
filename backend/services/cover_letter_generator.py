@@ -13,18 +13,30 @@ class CoverLetterGenerator:
     def __init__(self, prompt_path: Path, client: "GeminiClient"):
         self.prompt_template = prompt_path.read_text(encoding="utf-8")
         self.client = client
+        logger.info(f"CoverLetterGenerator initialized with prompt: {prompt_path}")
 
-    async def generate(self, resume_text: str, job_description: str) -> str:
+    async def generate(self, resume_text: str, job_description: str,
+                       task_id: str = None, task_number: int = None) -> str:
         """Generate cover letter based on resume and job description."""
+        logger.info(f"Starting cover letter generation for task {task_number}")
+        logger.debug(f"Resume text length: {len(resume_text)} characters")
+        logger.debug(f"Job description length: {len(job_description)} characters")
+        
         full_prompt = self.prompt_template.replace(
             "{{RESUME_CONTENT}}", resume_text
         ).replace("{{JOB_DESCRIPTION}}", job_description)
 
-        response = await self.client.generate_cover_letter(full_prompt)
+        response = await self.client.generate_cover_letter(
+            full_prompt,
+            task_id=task_id,
+            task_number=task_number
+        )
 
         # Clean up any markdown formatting that might be present
         # but preserve the exact formatting (headers, paragraphs, sign-off)
-        return self._clean_text(response)
+        cleaned_text = self._clean_text(response)
+        logger.info(f"Cover letter generated, length: {len(cleaned_text)} characters")
+        return cleaned_text
 
     def _clean_text(self, text: str) -> str:
         """

@@ -4,15 +4,14 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 import logging
 
+# Import config first to initialize logging
+from config import settings, setup_logging
+
 from api.routes import router
 from api.websocket import manager, progress_callback
 from services.task_manager import task_manager
-from config import settings
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
+# Get logger after config initializes logging
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
@@ -42,10 +41,29 @@ task_manager.register_progress_callback(progress_callback)
 app.include_router(router)
 
 
+@app.on_event("startup")
+async def startup_event():
+    """Log application startup."""
+    logger.info("="*60)
+    logger.info("Resume & Cover Letter Generator Starting")
+    logger.info(f"Model: {settings.gemini_model}")
+    logger.info(f"Output directory: {settings.output_dir}")
+    logger.info(f"Logs directory: {settings.logs_dir}")
+    logger.info(f"Responses directory: {settings.responses_dir}")
+    logger.info("="*60)
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Log application shutdown."""
+    logger.info("Resume & Cover Letter Generator Shutting Down")
+
+
 # WebSocket endpoint
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)
+    logger.info(f"WebSocket client connected from {websocket.client}")
     try:
         while True:
             # Keep connection alive, receive any client messages
@@ -53,8 +71,9 @@ async def websocket_endpoint(websocket: WebSocket):
             logger.debug(f"Received WebSocket message: {data}")
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+        logger.info(f"WebSocket client disconnected")
     except Exception as e:
-        logger.error(f"WebSocket error: {e}")
+        logger.error(f"WebSocket error: {e}", exc_info=True)
         manager.disconnect(websocket)
 
 
@@ -72,5 +91,6 @@ async def health_check():
 
 if __name__ == "__main__":
     import uvicorn
-
+    
+    logger.info("Starting server via uvicorn")
     uvicorn.run(app, host=settings.host, port=settings.port)

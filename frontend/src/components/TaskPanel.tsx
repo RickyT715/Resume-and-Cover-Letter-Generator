@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Play, Download, AlertCircle, FileText } from 'lucide-react';
+import { Play, Download, AlertCircle, FileText, FileCheck } from 'lucide-react';
 import { useTaskStore } from '../store/taskStore';
 import { ProgressDisplay } from './ProgressDisplay';
 
@@ -10,12 +10,14 @@ export function TaskPanel() {
     useTaskStore();
   const activeTask = tasks.find((t) => t.id === activeTaskId);
   const [jobDescription, setJobDescription] = useState('');
+  const [generateCoverLetter, setGenerateCoverLetter] = useState(true);
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (activeTask) {
       setJobDescription(activeTask.job_description);
+      setGenerateCoverLetter(activeTask.generate_cover_letter ?? true);
       setError(null);
     }
   }, [activeTaskId, activeTask]);
@@ -24,6 +26,29 @@ export function TaskPanel() {
     setJobDescription(value);
     if (activeTask && activeTask.status === 'pending') {
       updateTaskJobDescription(activeTask.id, value);
+    }
+  };
+
+  const handleCoverLetterToggle = async () => {
+    if (!activeTask || activeTask.status !== 'pending') return;
+    
+    const newValue = !generateCoverLetter;
+    setGenerateCoverLetter(newValue);
+    
+    // Update on server
+    try {
+      const response = await fetch(`${API_URL}/tasks/${activeTask.id}/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ generate_cover_letter: newValue }),
+      });
+      
+      if (response.ok) {
+        const updatedTask = await response.json();
+        updateTask(activeTask.id, updatedTask);
+      }
+    } catch (e) {
+      console.error('Failed to update cover letter setting:', e);
     }
   };
 
@@ -37,24 +62,28 @@ export function TaskPanel() {
     setError(null);
 
     try {
-      // First update the job description on the server
+      // Update task settings on the server (both job description and cover letter option)
       const updateResponse = await fetch(
-        `${API_URL}/tasks/${activeTask.id}/job-description`,
+        `${API_URL}/tasks/${activeTask.id}/settings`,
         {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ job_description: jobDescription }),
+          body: JSON.stringify({ 
+            job_description: jobDescription,
+            generate_cover_letter: generateCoverLetter
+          }),
         }
       );
 
       if (!updateResponse.ok) {
         const data = await updateResponse.json();
-        throw new Error(data.detail || 'Failed to update job description');
+        throw new Error(data.detail || 'Failed to update task settings');
       }
 
       // Update local state
       updateTask(activeTask.id, {
         job_description: jobDescription,
+        generate_cover_letter: generateCoverLetter,
         status: 'running',
       });
 
@@ -151,23 +180,53 @@ export function TaskPanel() {
             )}
 
             {activeTask.status === 'pending' && (
-              <button
-                onClick={handleStartTask}
-                disabled={!jobDescription.trim() || isStarting}
-                className="mt-4 flex items-center gap-2 px-5 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors font-medium"
-              >
-                {isStarting ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    Starting...
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-4 h-4" />
-                    Start Task
-                  </>
-                )}
-              </button>
+              <div className="mt-4 space-y-4">
+                {/* Cover Letter Toggle */}
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={handleCoverLetterToggle}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      generateCoverLetter ? 'bg-blue-600' : 'bg-gray-300'
+                    }`}
+                    role="switch"
+                    aria-checked={generateCoverLetter}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        generateCoverLetter ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <FileCheck className={`w-4 h-4 ${generateCoverLetter ? 'text-blue-600' : 'text-gray-400'}`} />
+                    <span className={`text-sm font-medium ${generateCoverLetter ? 'text-gray-700' : 'text-gray-500'}`}>
+                      Generate Cover Letter
+                    </span>
+                  </div>
+                  <span className="text-xs text-gray-400">
+                    {generateCoverLetter ? '(Resume + Cover Letter)' : '(Resume Only)'}
+                  </span>
+                </div>
+
+                {/* Start Button */}
+                <button
+                  onClick={handleStartTask}
+                  disabled={!jobDescription.trim() || isStarting}
+                  className="flex items-center gap-2 px-5 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors font-medium"
+                >
+                  {isStarting ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      Starting...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4" />
+                      Start Task
+                    </>
+                  )}
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -208,14 +267,16 @@ export function TaskPanel() {
                 <Download className="w-4 h-4" />
                 Download Resume (PDF)
               </a>
-              <a
-                href={`${API_URL}/tasks/${activeTask.id}/cover-letter`}
-                download
-                className="flex items-center gap-2 px-5 py-2.5 bg-white border border-green-300 rounded-lg text-green-700 hover:bg-green-50 transition-colors font-medium shadow-sm"
-              >
-                <Download className="w-4 h-4" />
-                Download Cover Letter (PDF)
-              </a>
+              {activeTask.generate_cover_letter && activeTask.cover_letter_pdf_path && (
+                <a
+                  href={`${API_URL}/tasks/${activeTask.id}/cover-letter`}
+                  download
+                  className="flex items-center gap-2 px-5 py-2.5 bg-white border border-green-300 rounded-lg text-green-700 hover:bg-green-50 transition-colors font-medium shadow-sm"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Cover Letter (PDF)
+                </a>
+              )}
             </div>
           </div>
         )}
