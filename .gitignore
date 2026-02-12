@@ -1,0 +1,51 @@
+# Environment
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code local settings
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+nul
+
+# Generated files - keep the directories but ignore contents
+backend/output/*
+!backend/output/.gitkeep
+backend/logs/*
+!backend/logs/.gitkeep
+backend/responses/*
+!backend/responses/.gitkeep
+backend/data/*
+!backend/data/.gitkeep
+
+# Settings (contains API key)
+backend/settings.json
+
+# User personal information prompt (contains real resume data)
+backend/prompts/User_information_prompts.txt
+backend/prompts/User_information_prompts_zh.txt
+
+# Temporary files
+*.tmp
+*.temp
+*.log
